@@ -4,7 +4,7 @@
 // name in the error text.
 
 import fs from "node:fs";
-import { compileRules, type Action } from "../rules.ts";
+import { compilePattern, compileRules, type Action } from "../rules.ts";
 import { DEFAULT_LLM, type LlmConfig } from "../automode.ts";
 
 // An extra yes/no question for the model. `yes` and `no` describe the two answers.
@@ -73,6 +73,10 @@ export interface Config {
   // More files or directories that count as credential files, so a read of one always asks.
   // `~` is expanded; a directory entry covers everything under it.
   credentialPaths: string[];
+  // Tools with no command or file the rules can read, such as MCP tools, by name, in the pattern
+  // form `rules` uses. A call to a `judge` tool goes to the chat decider with its whole input, or
+  // asks when there is none. An `allow` match runs unchecked, like every tool neither list names.
+  tools: { judge: string[]; allow: string[] };
   // A confirm prompt nobody answers counts as a Block after this long, so an unattended session
   // does not stop there forever. 0 waits forever.
   promptTimeoutMs: number;
@@ -107,6 +111,7 @@ export const DEFAULTS: Config = {
   allowedPaths: [],
   guardedPaths: [],
   credentialPaths: [],
+  tools: { judge: [], allow: [] },
   promptTimeoutMs: 60_000,
   withoutUi: { onAsk: "block", rules: { allow: [], deny: [] } },
   decider: ["llm"],
@@ -171,6 +176,7 @@ const SCHEMA: Schema = {
   allowedPaths: isStrings,
   guardedPaths: isStrings,
   credentialPaths: isCredentialPaths,
+  tools: { judge: isStrings, allow: isStrings },
   promptTimeoutMs: isTimeoutOrOff,
   withoutUi: { onAsk: oneOf("block", "allow"), rules: { allow: isStrings, deny: isStrings } },
   decider: (v) => isStrings(v) && (v as string[]).every((d) => ["llm", "classifier", "command"].includes(d)) && new Set(v as string[]).size === (v as string[]).length,
@@ -304,6 +310,7 @@ export function loadConfig(file: string, exampleFile = ""): { config: Config; er
   }
   try {
     compileRules({ ...config.rules, allow: [...config.rules.allow, ...config.withoutUi.rules.allow], deny: [...config.rules.deny, ...config.withoutUi.rules.deny] });
+    for (const pattern of [...config.tools.judge, ...config.tools.allow]) compilePattern(pattern);
   } catch (e) {
     return ignored((e as Error).message);
   }

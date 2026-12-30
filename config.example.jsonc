@@ -25,6 +25,13 @@
   // example "~/work/vaults" or "~/.config/mytool/token". Each entry is an absolute path or starts
   // with "~/", and a directory entry covers everything under it.
   "credentialPaths": [],
+  // Tools with no command or file the rules can read, such as MCP tools, by name, for example
+  // "mcp__*". A call to a "judge" tool goes to the chat decider with its whole input, or asks you
+  // when "decider" has no "llm". An "allow" match runs unchecked, for example "mcp__github__list_*".
+  "tools": {
+    "judge": [],
+    "allow": []
+  },
 
   // A confirm prompt nobody answers is treated as a Block after this long, so an unattended
   // session does not stop there forever. 0 waits forever.
