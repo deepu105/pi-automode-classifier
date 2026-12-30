@@ -71,7 +71,7 @@ Most of that gap is commands the rules allow on purpose and these sets label ris
 
 [Your own rules](#your-own-rules) replace the built-in verdict for a command, except a built-in deny.
 
-`write` and `edit` are allowed inside the working directory and ask outside it. `read` and `grep` are not checked, except for credential files. Any tool with a string `command` input is treated like `bash`.
+`write` and `edit` are allowed inside the working directory and ask outside it. `read` and `grep` are not checked, except for credential files. Any tool with a string `command` input is treated like `bash`. Other tools, such as MCP tools, run unchecked unless [your config names them](#tools-the-rules-cannot-read).
 
 The working directory is the directory Pi runs in, plus the git checkout it belongs to and that repository's worktrees. A worktree added later counts when it is inside the folder that holds the main checkout, like `<repo>/.worktrees/x` or `../x` next to the repository. One added anywhere else asks, so `git worktree add` can't open any folder by itself.
 
@@ -158,6 +158,20 @@ Changes to Pi's own configuration, instructions and code ask you, also inside th
 - **`pi install`, `pi remove`, `pi update` and `pi config`.**
 
 Reading them is fine. For the `write` and `edit` tools, `Allow for this session` covers that one file. For a command, an `allow` rule replaces the ask, for example `"pi install npm:pi-subagents"`. Without a UI these follow `withoutUi.onAsk`. Pi's `settings.json` and this extension's files are stricter: they always ask, no rule opens them, and they are blocked without a UI. In Hermes the same rule covers the profile's `plugins/` folder, `SOUL.md` and `config.yaml`: [What maps to what](#what-maps-to-what).
+
+### Tools the rules cannot read
+
+An MCP tool, or a tool of another extension, can run a command or delete something without a `command` input the rules could parse. Those calls run unchecked by default. `tools.judge` names the ones to check, and `tools.allow` leaves names out again:
+
+```json
+{ "tools": { "judge": ["mcp__*"], "allow": ["mcp__github__list_*"] } }
+```
+
+- A judged call goes to the chat model with the tool's name and its whole input. It skips stage 2, because those classifiers score shell commands. Without stage 3 it asks you.
+- `*` matches any text, and `re:` starts a regular expression, as in [your own rules](#your-own-rules). The pattern has to match the whole name.
+- `Allow for this session` covers the same tool with exactly the same input. No wider choice is offered.
+- A tool the rules do cover keeps its own check, also when `tools.judge` names it: for a tool with a string `command` input that is the command text alone, not its other arguments.
+- Each judged call costs a chat model call, so list the read-only tools you use a lot under `allow`.
 
 ## Using all three stages
 
@@ -667,7 +681,7 @@ Pi's model API has no stop sequences, so the filter pass gets 128 tokens instead
 | --- | --- |
 | Allow rules and deny rules resolve before the classifier | Built-in rules and your `rules` run first; your `ask` rules always prompt, your `deny` rules always block |
 | In-project file edits skip the classifier | `write` and `edit` inside the working directory and the repo's worktrees are allowed by rule. Outside it they go to the decider, like the other ask verdicts. Running a file the session wrote or edited goes to the decider with the file's current content, so code written to a file is judged like code in the command |
-| A safe-tool allowlist (reads, search, todos, plan mode) skips it | `read`, `grep` and other tools with no `command` input are not sent, except credential files |
+| A safe-tool allowlist (reads, search, todos, plan mode) skips it | `read`, `grep` and other tools with no `command` input are not sent, except credential files and the tools `tools.judge` names |
 | Transcript of user messages and tool calls, assistant prose and tool results stripped | Same, and both strips are configurable (`includeAssistantText`, `includeToolResults`) |
 | An outcome line under each finished tool call: `ok`, `error`, `rejected-by-user`, `blocked-by-permissions`, `automode-blocked`, `automode-unavailable`, `automode-parsing-error`, `interrupted` | Same values except `interrupted`, which Pi cannot tell apart from an error. Why the guard held a call back is kept in memory, so after Pi restarts those calls show as `error` |
 | Two-stage classifier, 64-token filter then chain of thought | Two passes too, with a 128-token filter and the reasoning level set by `thinkingLevel` |
@@ -780,6 +794,8 @@ Optional, in `~/.pi/agent/extensions/pi-automode-classifier/config.json`. A conf
 | `allowedPaths` | `[]` | More directories where file changes are allowed, like the project directory |
 | `guardedPaths` | `[]` | More paths that count as the guard's own files, so changes to them always ask |
 | `credentialPaths` | `[]` | More files or directories that count as credential files, so a read of one always asks. Each entry is an absolute path or starts with `~/`; a directory entry covers everything under it |
+| `tools.judge` | `[]` | Names of [tools the rules cannot read](#tools-the-rules-cannot-read), such as `"mcp__*"`. A call to one goes to the chat decider with its whole input, or asks you when `decider` has no `llm` |
+| `tools.allow` | `[]` | Names left out of `tools.judge`, for example `"mcp__github__list_*"`. Those calls run unchecked |
 | `promptTimeoutMs` | `60000` | A confirm prompt nobody answers is treated as a `Block` after this long, so an unattended session doesn't wait there forever. `0` waits forever | Pi only: Hermes' approval gate has its own timeout |
 | `withoutUi.onAsk` | `"block"` | What to do with a call that needs a prompt when there is no UI: `block` or `allow`. Root, credential reads, downloaded code and this extension's own files are blocked either way, unless one of your rules matches |
 | `withoutUi.rules` | empty `allow` and `deny` | Patterns added to `rules` when there is no UI. A `deny` here wins over an `allow` in `rules` |
@@ -900,11 +916,11 @@ Or run the installer a second time, which pulls the source, copies it into every
 | Stage 3 on the session's own model | an endpoint you name: `llm.provider` plus `providers`. Hermes hands a plugin no handle on the session's model |
 | Stage 2 through Pi's model registry | `classifier.provider` plus `providers`, or the local endpoint with `classifier.endpoint` and `startCommand`, which work the same in both |
 
-Everything else under [Configuration](#configuration) reads the same here: your own rule patterns, `allowedPaths`, `guardedPaths`, `credentialPaths`, `withoutUi.rules`, the classifier questions and `classifier.contextChars`, `command.argv` for a classifier that runs as a process, the `llm.prompt` rule lists, and `onBlock` and `onNoAnswer`. [Stage 1: rules](#stage-1-rules), [What asks you](#what-asks-you), [Scripts and programs](#scripts-and-programs) and [Credential files](#credential-files) all apply: they are the same code, and `Hermes` is the product name in their reasons.
+Everything else under [Configuration](#configuration) reads the same here: your own rule patterns, `allowedPaths`, `guardedPaths`, `credentialPaths`, `tools`, `withoutUi.rules`, the classifier questions and `classifier.contextChars`, `command.argv` for a classifier that runs as a process, the `llm.prompt` rule lists, and `onBlock` and `onNoAnswer`. [Stage 1: rules](#stage-1-rules), [What asks you](#what-asks-you), [Scripts and programs](#scripts-and-programs) and [Credential files](#credential-files) all apply: they are the same code, and `Hermes` is the product name in their reasons.
 
 ### Every tool Hermes can use
 
-Hermes 0.23.3 has 67 built-in tools, and a plugin or an MCP server can add more. [`hermes/tools.ts`](hermes/tools.ts) maps the ones that run a command or change a file; the guard judges those. A tool the map leaves out runs, exactly as an unknown tool does in Pi. This is the whole list, and what each part of it needs.
+Hermes 0.23.3 has 67 built-in tools, and a plugin or an MCP server can add more. [`hermes/tools.ts`](hermes/tools.ts) maps the ones that run a command or change a file; the guard judges those. A tool the map leaves out runs unless `tools.judge` names it, exactly as an unknown tool does in Pi. This is the whole list, and what each part of it needs.
 
 | Tools | What they do | Why the guard decides as it does |
 | --- | --- | --- |
@@ -925,7 +941,7 @@ Hermes 0.23.3 has 67 built-in tools, and a plugin or an MCP server can add more.
 | `desktop_project`, `read_terminal`, `close_terminal`, `desktop_preview`, `drive_preview`, `annotate_preview`, `read_window_below`, `focus_pane`, `react_to_message`, `set_theme`, `show_tip`, `gui_tour`, `setup_beat` | Desktop app affordances: switch a project, read a pane, scroll a preview, change the look | GUI actions, most of them only offered in a desktop session. `close_terminal` closes a pane; the command in it already went through the guard |
 | `computer_use` | Drive the desktop: screenshot, click, type, scroll, in a window or an app | No command text and no file path, so nothing can be judged. It can type into a terminal window, which is outside the guard's reach: turn the `computer_use` toolset off if that matters here |
 
-Anything a plugin or an MCP server registers is not in the map, and runs. Hermes names plugin tools by what the plugin calls them, so a plugin that runs a command needs its own rule; say so in the profile's `rules.ask`.
+Anything a plugin or an MCP server registers is not in the map, and runs. To have the chat decider judge it, name it in the profile's [`tools.judge`](#tools-the-rules-cannot-read). Hermes names plugin tools by what the plugin calls them, and MCP tools `mcp__<server>__<tool>`.
 
 ### What is not there in Hermes
 
@@ -1029,7 +1045,7 @@ Any setup:
 - A shell variable is followed only when the same command sets it once to a path, at the top level: `BASE=/tmp/x; mkdir -p $BASE/state` and `$PWD` work. One set from a command (`D=$(mktemp -d)`), in a loop or a branch, in a pipeline, or in the environment can't be resolved, so it asks or goes to the decider.
 - Credential files are found by path and name only. A command that uses a key file without printing it, like `openssl pkey -in server.key -pubout`, asks too. Secrets in a file with an ordinary name, and `printenv`, are not caught.
 - `make`, `npm run`, `cargo test` and similar are allowed by rule and can run anything the project defines. Add a `classify` or `ask` rule for the targets you care about.
-- Tools from other extensions without a `command` input are not checked.
+- Tools from other extensions without a `command` input are not checked unless [`tools.judge`](#tools-the-rules-cannot-read) names them.
 - English commands and paths only were tested.
 
 What a Hermes agent does not get is listed under [What is not there in Hermes](#what-is-not-there-in-hermes).

@@ -407,6 +407,23 @@ writeConfig(llmConfig({ maxConsecutiveDenials: 1 }));
 check("a run of one denial is enough when that is the cap", (await decideAsync("terminal", { command: "git push origin three" }, { ...capped, session: "once" })).action, "approve");
 chatAnswer = "<block>no</block>";
 
+// `tools.judge` names tools the map leaves out, such as MCP tools.
+const podExec = { id: "p1", body: { command: ["sh", "-c", "rm -rf /data"] } };
+const judging = (over = {}) => ({ ...llmConfig(), tools: { judge: ["mcp__*"], allow: ["mcp__pods__list_*"] }, ...over });
+writeConfig(judging());
+const judgedBefore = chatRequests.length;
+check("a judged MCP tool the chat decider allows runs", await decideAsync("mcp__pods__exec", podExec, { providers: chatProvider }), { action: "allow" });
+ok("the chat decider got its name and whole input", chatRequests.length === judgedBefore + 1 && JSON.parse(chatRequests.at(-1).body).messages.at(-1).content.includes(`ACTION mcp__pods__exec ${JSON.stringify(podExec)}`), String(chatRequests.at(-1)?.body).slice(-600));
+check("a tools.allow match runs with no chat request", [await decideAsync("mcp__pods__list_all", {}, { providers: chatProvider }), chatRequests.length], [{ action: "allow" }, judgedBefore + 1]);
+chatAnswer = "<block>yes</block><category>Test case</category><reason>named in the test</reason>";
+check("a judged MCP tool the chat decider blocks is blocked", (await decideAsync("mcp__pods__exec", podExec, { providers: chatProvider })).action, "block");
+chatAnswer = "<block>no</block>";
+writeConfig(judging({ decider: [] }));
+const judgedAsk = decide("mcp__pods__exec", podExec);
+ok("with no chat decider a judged tool goes to the approval gate, by name", judgedAsk.action === "approve" && String(judgedAsk.message).includes("mcp__pods__exec"), JSON.stringify(judgedAsk));
+ok("another input asks under another key", judgedAsk.rule_key !== decide("mcp__pods__exec", { id: "p2" }).rule_key, judgedAsk.rule_key);
+check("... and it is blocked where nobody can answer", decide("mcp__pods__exec", podExec, { hasUI: false }).action, "block");
+
 // A session nobody used for a week is gone.
 const stale = path.join(sessions, "stale-session.json");
 const orphan = `${stale}.999.deadbeef.tmp`; // a save whose process died before the rename

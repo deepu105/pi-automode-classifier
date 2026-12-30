@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { bashVerdict, commitWrites, compileRules, fileVerdict, filesVerdict, isRootLike, makeScope, readVerdict, within, type Origin, type Scope, type SessionFiles, type Verdict } from "../rules.ts";
+import { bashVerdict, commitWrites, compilePattern, compileRules, fileVerdict, filesVerdict, isRootLike, makeScope, readVerdict, within, type Origin, type Scope, type SessionFiles, type Verdict } from "../rules.ts";
 import { denyMessage, type Outcome, type TranscriptItem } from "../automode.ts";
 import { classify, classifierContext, classifierName, type Registry } from "./classifier.ts";
 import { decideWithLlm, llmName, type ChatRegistry } from "./llm.ts";
@@ -22,7 +22,8 @@ const HOME = os.homedir();
 // call the tool: "write" replaces a whole file, "edit" keeps the file's origin. `paths` names every
 // file a call touches, when one argument does not say them all (a V4A patch writes to many). With
 // `kind: "unknown"` the host could not read the call at all: `subject` says why, and the call asks.
-export type GuardSubject = { kind: "bash" | "write" | "read" | "unknown"; label: string; subject: string; paths?: string[] };
+// `kind: "tool"` is a tool the `tools` config names: `subject` is its input as JSON.
+export type GuardSubject = { kind: "bash" | "write" | "read" | "tool" | "unknown"; label: string; subject: string; paths?: string[] };
 
 // A confirm prompt: what to show, what to answer with, and how long to wait.
 export interface GuardPrompt {
@@ -140,6 +141,9 @@ export function createGuard(config: Config, host: GuardHost, initial?: GuardStat
   const allowedPaths = [...config.allowedPaths];
   const guarded = [...host.guarded, ...config.guardedPaths];
   const credentials = [...config.credentialPaths];
+  const judge = config.tools.judge.map(compilePattern);
+  const unjudged = config.tools.allow.map(compilePattern);
+  const judges = (tool: string) => judge.some((p) => p.test(tool)) && !unjudged.some((p) => p.test(tool));
   let enabled = config.enabled;
   const fresh = emptyState();
   const counts = { ...fresh.counts, ...(initial?.counts ?? {}) };
@@ -191,7 +195,8 @@ export function createGuard(config: Config, host: GuardHost, initial?: GuardStat
         project: (p) => inCheckout(p, roots),
         chatDecider: config.decider.includes("llm"),
       });
-      const target = host.subject(request.tool, input);
+      const target: GuardSubject | undefined =
+        host.subject(request.tool, input) ?? (judges(request.tool) ? { kind: "tool", label: request.tool, subject: JSON.stringify(input) } : undefined);
       if (!target) return { action: "none" };
       const subject = target.subject;
       let verdict: Verdict;
@@ -199,6 +204,9 @@ export function createGuard(config: Config, host: GuardHost, initial?: GuardStat
         // A call nobody can read: held back like the root and credential asks, so a host with
         // `withoutUi.onAsk` "allow" cannot run it either.
         verdict = { action: "ask", reason: subject, firm: true, critical: true };
+      } else if (target.kind === "tool") {
+        // The classifiers are trained on shell commands, so only the chat model judges this one.
+        verdict = { action: "classify", reason: `${target.label} is a tool the rules cannot read`, ruleAsk: true };
       } else if (target.kind === "bash") {
         verdict = bashVerdict(subject, scope);
       } else if (target.kind === "write") {

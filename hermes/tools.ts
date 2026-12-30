@@ -1,7 +1,8 @@
 // Hermes tool calls, as the rules see them. One table: what each covered tool names its command or
 // its path, and which rule judges it. A tool that is not here is not covered: like an unknown tool
-// in Pi, it runs without a decision. The README's Hermes section lists every tool Hermes 0.23.3
-// has and says why the ones left out need no decision; test-hermes.mjs checks the two agree.
+// in Pi, it runs without a decision unless the `tools` config names it. The README's Hermes section
+// lists every tool Hermes 0.23.3 has and says why the ones left out need no decision;
+// test-hermes.mjs checks the two agree.
 //
 // `label` is what the file rules call the tool: "write" replaces the whole file with the agent's
 // text, "edit" keeps the file's origin. `field` is the argument that holds what is judged, and

@@ -22,7 +22,8 @@
 //
 // Covered tools: any tool with a string `command` input (bash and similar), write/edit, and
 // read/grep of a credential file.
-// Not covered: other reads, tools from other extensions without a `command` input, and
+// Tools named in the `tools` config, such as MCP tools, go to the chat decider.
+// Not covered: other reads, other tools without a `command` input, and
 // `!` commands typed by the user. This is not a sandbox; see docs/security.md in Pi.
 //
 // With `classifier.provider` set the classifier questions go to a hosted decision model (for
